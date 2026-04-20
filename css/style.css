@@ -1,0 +1,151 @@
+/* ============ 전역 스타일 ============ */
+* {
+  font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+html { scroll-behavior: smooth; }
+body { -webkit-font-smoothing: antialiased; }
+
+/* 드롭존 활성화 */
+#drop-zone.drag-over {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.08);
+  transform: scale(1.01);
+}
+
+/* 진행률 */
+.progress-bar {
+  background: #e5e7eb;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-bar-inner {
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6, #6366f1);
+  transition: width 0.3s ease;
+}
+
+/* 테이블 호버 */
+#records-tbody tr, #admin-records-tbody tr, #admin-users-tbody tr {
+  border-top: 1px solid #f1f5f9;
+  transition: background 0.15s ease;
+}
+#records-tbody tr:hover, #admin-records-tbody tr:hover, #admin-users-tbody tr:hover {
+  background: #f8fafc;
+}
+
+/* 태그 */
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-weight: 500;
+}
+.tag.blue { background: #dbeafe; color: #1d4ed8; }
+.tag.green { background: #dcfce7; color: #166534; }
+.tag.amber { background: #fef3c7; color: #92400e; }
+.tag.rose { background: #ffe4e6; color: #9f1239; }
+.tag.slate { background: #f1f5f9; color: #475569; }
+
+/* 모달 애니메이션 */
+#review-modal, #admin-login-modal {
+  display: none;
+}
+#review-modal.open, #admin-login-modal.open, #global-loader.open {
+  display: flex !important;
+  animation: fadeIn 0.2s ease;
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 토스트 */
+.toast {
+  min-width: 260px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  color: #fff;
+  font-size: 14px;
+  box-shadow: 0 10px 25px -5px rgba(0,0,0,0.2);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: slideIn 0.25s ease;
+}
+.toast.success { background: linear-gradient(135deg, #10b981, #059669); }
+.toast.error   { background: linear-gradient(135deg, #ef4444, #dc2626); }
+.toast.info    { background: linear-gradient(135deg, #3b82f6, #2563eb); }
+.toast.warning { background: linear-gradient(135deg, #f59e0b, #d97706); }
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* 최근 이름 칩 */
+.recent-chip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+.recent-chip:hover {
+  background: #c7d2fe;
+  border-color: #818cf8;
+}
+
+/* 빈 상태 */
+.empty-state {
+  text-align: center;
+  padding: 60px 20px;
+  color: #94a3b8;
+}
+
+/* 반응형 */
+@media (max-width: 640px) {
+  #search-input, #admin-user-search, #admin-record-search {
+    width: 100% !important;
+  }
+  table th, table td {
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+  }
+}
+
+/* 업로드 아이템 */
+.upload-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.upload-item .file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.upload-item .status {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.upload-item .status.pending  { background: #e5e7eb; color: #374151; }
+.upload-item .status.working  { background: #dbeafe; color: #1d4ed8; }
+.upload-item .status.ok       { background: #dcfce7; color: #166534; }
+.upload-item .status.fail     { background: #fee2e2; color: #b91c1c; }
+
+/* 연결 배지 */
+#connection-badge.online span:first-child { background: #4ade80; }
+#connection-badge.offline span:first-child { background: #f87171; }

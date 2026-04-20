@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>구글 연동 진단 도구</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" />
+  <style>
+    pre { white-space: pre-wrap; word-break: break-all; }
+    .card { background: white; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; }
+    .ok { color: #16a34a; }
+    .bad { color: #dc2626; }
+    .warn { color: #d97706; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen p-6 text-slate-800">
+  <div class="max-w-3xl mx-auto">
+    <h1 class="text-2xl font-bold mb-1"><i class="fa-solid fa-stethoscope mr-2 text-blue-600"></i>구글 연동 진단 도구</h1>
+    <p class="text-sm text-slate-500 mb-6">Apps Script 웹 앱 URL이 정상 작동하는지 단계별로 확인합니다.</p>
+
+    <div class="card mb-4">
+      <label class="block text-sm font-semibold mb-2">Apps Script 웹 앱 URL</label>
+      <input id="url" type="text" placeholder="https://script.google.com/macros/s/XXXXXXXX/exec"
+             class="w-full px-3 py-2 border rounded-lg text-sm" />
+      <p class="text-xs text-slate-500 mt-2">
+        <i class="fa-solid fa-circle-info mr-1"></i>
+        반드시 <code class="bg-slate-100 px-1">/exec</code> 로 끝나야 합니다 (<code class="bg-slate-100 px-1">/dev</code> 는 안 됨).
+      </p>
+      <label class="block text-sm font-semibold mt-3 mb-2">SHARED_SECRET (선택)</label>
+      <input id="secret" type="text" class="w-full px-3 py-2 border rounded-lg text-sm" placeholder="없으면 비워두세요" />
+
+      <div class="flex gap-2 mt-4 flex-wrap">
+        <button id="btn-load" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-lg text-sm">
+          <i class="fa-solid fa-rotate mr-1"></i>현재 config.js 에서 불러오기
+        </button>
+        <button id="btn-test1" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm">
+          <i class="fa-solid fa-play mr-1"></i>① GET으로 접속 테스트
+        </button>
+        <button id="btn-test2" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm">
+          <i class="fa-solid fa-play mr-1"></i>② POST ping 테스트
+        </button>
+        <button id="btn-test3" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm">
+          <i class="fa-solid fa-play mr-1"></i>③ stats 테스트
+        </button>
+        <button id="btn-test-all" class="px-4 py-2 bg-rose-600 text-white rounded-lg text-sm">
+          <i class="fa-solid fa-rocket mr-1"></i>전체 진단 실행
+        </button>
+      </div>
+    </div>
+
+    <div id="log" class="card space-y-3 text-sm">
+      <p class="text-slate-400">테스트 결과가 여기 표시됩니다.</p>
+    </div>
+
+    <div class="mt-6 text-xs text-slate-500">
+      <h3 class="font-semibold text-slate-700 mb-2">🧭 결과 해석 가이드</h3>
+      <ul class="list-disc pl-5 space-y-1">
+        <li><b>① GET 접속 실패</b> → URL이 잘못됐거나, 배포의 "액세스 권한"이 <b>모든 사용자</b>가 아닙니다.</li>
+        <li><b>② POST ping 실패</b> (HTML 응답) → 배포 후 수정했는데 <b>새 버전으로 재배포</b>를 안 한 경우가 많습니다.</li>
+        <li><b>Unauthorized</b> 메시지 → SHARED_SECRET이 서버/클라이언트에서 불일치.</li>
+        <li><b>③ stats 실패</b> → <code>setupTest</code> 실행 시 <b>권한 허용</b> 단계를 안 거쳤거나, <code>CONFIG.DRIVE_FOLDER_ID</code>/<code>SPREADSHEET_ID</code> 값이 잘못되었습니다.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const logBox = $('#log');
+
+    function addLog(title, body, level='info') {
+      const colors = { info: 'slate', ok: 'green', bad: 'red', warn: 'amber' };
+      const iconMap = { info: 'circle-info', ok: 'circle-check', bad: 'circle-xmark', warn: 'triangle-exclamation' };
+      const c = colors[level];
+      const row = document.createElement('div');
+      row.className = `border-l-4 border-${c}-500 bg-${c}-50 rounded p-3`;
+      row.innerHTML = `
+        <div class="font-semibold text-${c}-700"><i class="fa-solid fa-${iconMap[level]} mr-1"></i>${title}</div>
+        <pre class="mt-2 text-xs text-slate-700 bg-white/70 p-2 rounded border border-${c}-100">${escapeHtml(body)}</pre>`;
+      logBox.appendChild(row);
+    }
+    function clearLog() { logBox.innerHTML = ''; }
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
+    }
+
+    // 현재 config.js 값 미리 채우기
+    (function prefill() {
+      try {
+        const u = window.APP_CONFIG?.GAS_WEB_APP_URL || '';
+        const s = window.APP_CONFIG?.SHARED_SECRET || '';
+        if (u) $('#url').value = u;
+        if (s) $('#secret').value = s;
+      } catch (_) {}
+    })();
+
+    $('#btn-load').addEventListener('click', () => {
+      const u = window.APP_CONFIG?.GAS_WEB_APP_URL || '';
+      const s = window.APP_CONFIG?.SHARED_SECRET || '';
+      $('#url').value = u;
+      $('#secret').value = s;
+      clearLog();
+      addLog('config.js 값 불러옴',
+        'GAS_WEB_APP_URL: ' + (u || '(비어 있음)') +
+        '\nSHARED_SECRET: ' + (s || '(비어 있음)'),
+        u ? 'ok' : 'warn'
+      );
+      if (!u) addLog('문제 발견',
+        'js/config.js 의 GAS_WEB_APP_URL 이 비어 있습니다.\n\n이 값을 "/exec 로 끝나는 배포 URL" 로 바꾼 뒤, 페이지를 새로고침하거나 아래 입력칸에 직접 붙여넣어 테스트하세요.',
+        'bad');
+    });
+
+    function getUrl() {
+      const u = ($('#url').value || '').trim();
+      if (!u) {
+        addLog('URL 미입력', '먼저 Apps Script 배포 URL을 입력해 주세요.', 'warn');
+        return null;
+      }
+      if (!/\/exec(\?|$)/.test(u)) {
+        addLog('URL 형식 확인', 'URL이 /exec 로 끝나지 않습니다. /dev 가 아닌 /exec 로 끝나야 합니다.', 'warn');
+      }
+      return u;
+    }
+
+    async function testGet() {
+      const url = getUrl(); if (!url) return;
+      addLog('① GET 접속 테스트 시작', url, 'info');
+      try {
+        const r = await fetch(url, { method: 'GET' });
+        const text = await r.text();
+        const isHtml = /<html/i.test(text);
+        if (!r.ok) {
+          addLog('① 실패 (HTTP ' + r.status + ')', text.slice(0, 500), 'bad');
+          return false;
+        }
+        if (isHtml) {
+          addLog('① 실패 — HTML 로그인 페이지 반환',
+            '배포 시 "액세스 권한"이 [모든 사용자] 가 아닌 것 같습니다.\n' +
+            '→ Apps Script → 배포 → 배포 관리 → 편집(연필) → 액세스: "모든 사용자" 로 변경 후 재배포.\n\n' +
+            '응답 일부:\n' + text.slice(0, 300), 'bad');
+          return false;
+        }
+        addLog('① 성공', text.slice(0, 500), 'ok');
+        return true;
+      } catch (e) {
+        addLog('① 네트워크 오류', String(e), 'bad');
+        return false;
+      }
+    }
+
+    async function testPost(action='ping') {
+      const url = getUrl(); if (!url) return;
+      const secret = ($('#secret').value || '').trim();
+      addLog(`② POST ${action} 테스트 시작`, url, 'info');
+      try {
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action, secret })
+        });
+        const text = await r.text();
+        if (!r.ok) {
+          addLog(`② ${action} 실패 (HTTP ` + r.status + ')', text.slice(0, 500), 'bad');
+          return false;
+        }
+        if (/<html/i.test(text)) {
+          addLog(`② ${action} 실패 — HTML 반환`,
+            '리디렉션되어 로그인 페이지가 왔습니다. 배포 "액세스 권한"을 [모든 사용자] 로 재배포하세요.\n' + text.slice(0, 300), 'bad');
+          return false;
+        }
+        try {
+          const json = JSON.parse(text);
+          if (json.ok) {
+            addLog(`② ${action} 성공`, JSON.stringify(json, null, 2), 'ok');
+            return true;
+          } else {
+            const msg = json.error || '알 수 없음';
+            let hint = '';
+            if (/Unauthorized/i.test(msg)) hint = '\n\n[힌트] SHARED_SECRET 값이 서버(Code.gs)와 클라이언트가 일치하는지 확인하세요.';
+            addLog(`② ${action} 서버 에러`, msg + hint, 'bad');
+            return false;
+          }
+        } catch (_) {
+          addLog(`② ${action} JSON 파싱 실패`, text.slice(0, 500), 'bad');
+          return false;
+        }
+      } catch (e) {
+        addLog(`② ${action} 네트워크 오류`, String(e), 'bad');
+        return false;
+      }
+    }
+
+    $('#btn-test1').addEventListener('click', async () => { clearLog(); await testGet(); });
+    $('#btn-test2').addEventListener('click', async () => { clearLog(); await testPost('ping'); });
+    $('#btn-test3').addEventListener('click', async () => { clearLog(); await testPost('stats'); });
+
+    $('#btn-test-all').addEventListener('click', async () => {
+      clearLog();
+      addLog('전체 진단 시작', '차례대로 GET → ping → stats 를 호출합니다.', 'info');
+      const a = await testGet();
+      if (!a) return;
+      const b = await testPost('ping');
+      if (!b) return;
+      const c = await testPost('stats');
+      if (c) addLog('✅ 전체 진단 통과', '프론트가 Apps Script에 정상 연결됩니다. 이 URL을 js/config.js 의 GAS_WEB_APP_URL 에 붙여넣고 메인 앱을 새로고침하세요.', 'ok');
+    });
+  </script>
+</body>
+</html>

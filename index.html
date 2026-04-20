@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>이수증 관리 시스템</title>
+  <meta name="description" content="개인별 이수증 PDF를 업로드하면 자동으로 연수 정보를 추출해 구글 드라이브와 구글 시트에 저장합니다." />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" />
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- PDF.js -->
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <!-- Tesseract.js (OCR) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.4/dist/tesseract.min.js"></script>
+
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- ============== 상단 헤더 ============== -->
+  <header id="app-header" class="bg-gradient-to-r from-blue-900 via-indigo-800 to-purple-800 text-white shadow-lg">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur">
+          <i class="fa-solid fa-graduation-cap text-xl"></i>
+        </div>
+        <div>
+          <h1 class="text-lg md:text-xl font-bold leading-tight">이수증 관리 시스템</h1>
+          <p class="text-[11px] md:text-xs text-blue-100/80">PDF 업로드 · 자동 추출 · 구글 드라이브/시트 통합 저장</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="connection-badge" class="hidden md:inline-flex items-center gap-1 text-xs bg-white/10 px-2.5 py-1 rounded-full">
+          <span class="w-2 h-2 rounded-full bg-slate-300"></span>
+          <span>연결 확인 중…</span>
+        </span>
+        <button id="admin-entry-btn" class="text-xs md:text-sm bg-white/15 hover:bg-white/25 px-3 py-2 rounded-lg transition">
+          <i class="fa-solid fa-user-shield mr-1"></i>관리자
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============== 이름 입력 화면 ============== -->
+  <section id="name-screen" class="max-w-lg mx-auto px-4 py-12 md:py-20">
+    <div class="bg-white rounded-2xl shadow-xl p-8 md:p-10 border border-slate-100">
+      <div class="text-center mb-8">
+        <div class="w-16 h-16 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
+          <i class="fa-solid fa-user-pen text-white text-2xl"></i>
+        </div>
+        <h2 class="text-2xl font-bold text-slate-800">이름을 입력해 주세요</h2>
+        <p class="text-sm text-slate-500 mt-2">입력하신 이름으로 이수증 데이터가 누적 저장됩니다.</p>
+      </div>
+      <form id="name-form" class="space-y-4">
+        <label class="block">
+          <span class="text-sm font-semibold text-slate-700">성명</span>
+          <input id="name-input" type="text" autocomplete="name" required
+                 class="mt-1.5 w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition text-base"
+                 placeholder="예) 홍길동" maxlength="40" />
+        </label>
+        <button type="submit"
+                class="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold py-3.5 rounded-xl shadow-md hover:shadow-lg transition">
+          <i class="fa-solid fa-arrow-right-to-bracket mr-2"></i>시작하기
+        </button>
+      </form>
+      <div id="recent-names" class="mt-6 hidden">
+        <p class="text-xs text-slate-400 mb-2">최근 사용한 이름</p>
+        <div id="recent-names-list" class="flex flex-wrap gap-2"></div>
+      </div>
+    </div>
+    <p class="text-center text-xs text-slate-400 mt-6">
+      <i class="fa-solid fa-shield-halved mr-1"></i>
+      업로드된 PDF는 관리자 구글 드라이브에 안전하게 저장됩니다.
+    </p>
+  </section>
+
+  <!-- ============== 메인 화면 ============== -->
+  <section id="main-screen" class="max-w-6xl mx-auto px-4 py-6 hidden">
+
+    <!-- 사용자 정보 바 -->
+    <div class="flex items-center justify-between flex-wrap gap-3 mb-6">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center text-white font-bold shadow">
+          <span id="user-initial">U</span>
+        </div>
+        <div>
+          <p class="text-xs text-slate-500">현재 사용자</p>
+          <p class="text-base font-bold text-slate-800"><span id="current-user-name">-</span></p>
+        </div>
+      </div>
+      <button id="logout-btn" class="text-sm text-slate-500 hover:text-red-600 transition">
+        <i class="fa-solid fa-right-from-bracket mr-1"></i>다른 이름으로 시작
+      </button>
+    </div>
+
+    <!-- 통계 카드 -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+      <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm">
+        <p class="text-xs text-slate-500">등록 이수증</p>
+        <p class="text-2xl font-bold text-slate-800 mt-1"><span id="stat-count">0</span><span class="text-sm text-slate-400 ml-1">건</span></p>
+      </div>
+      <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm">
+        <p class="text-xs text-slate-500">총 이수시간</p>
+        <p class="text-2xl font-bold text-slate-800 mt-1"><span id="stat-hours">0</span><span class="text-sm text-slate-400 ml-1">시간</span></p>
+      </div>
+      <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm">
+        <p class="text-xs text-slate-500">연수 종류</p>
+        <p class="text-2xl font-bold text-slate-800 mt-1"><span id="stat-types">0</span><span class="text-sm text-slate-400 ml-1">종</span></p>
+      </div>
+      <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm">
+        <p class="text-xs text-slate-500">최근 등록</p>
+        <p class="text-sm font-semibold text-slate-700 mt-2 truncate" id="stat-recent">-</p>
+      </div>
+    </div>
+
+    <!-- 업로드 영역 -->
+    <div id="upload-card" class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 md:p-6 mb-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-bold text-slate-800"><i class="fa-solid fa-cloud-arrow-up mr-2 text-blue-600"></i>이수증 PDF 업로드</h3>
+        <label class="text-xs flex items-center gap-2 text-slate-600 cursor-pointer">
+          <input type="checkbox" id="ocr-toggle" class="accent-blue-600" />
+          스캔 PDF 자동 OCR
+        </label>
+      </div>
+
+      <div id="drop-zone"
+           class="border-2 border-dashed border-slate-300 hover:border-blue-400 hover:bg-blue-50/40 transition rounded-xl p-8 md:p-10 text-center cursor-pointer">
+        <div class="w-14 h-14 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-3">
+          <i class="fa-solid fa-file-pdf text-blue-500 text-2xl"></i>
+        </div>
+        <p class="text-slate-700 font-semibold">PDF 파일을 이곳에 끌어다 놓거나 <span class="text-blue-600 underline">클릭하여 선택</span>하세요</p>
+        <p class="text-xs text-slate-400 mt-1">여러 파일 동시 업로드 가능 · PDF 전용</p>
+        <input type="file" id="file-input" accept="application/pdf" multiple class="hidden" />
+      </div>
+
+      <div id="upload-progress" class="mt-4 space-y-2 hidden"></div>
+    </div>
+
+    <!-- 검색 및 목록 -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+      <div class="p-5 md:p-6 flex items-center justify-between flex-wrap gap-3 border-b border-slate-100">
+        <h3 class="font-bold text-slate-800"><i class="fa-solid fa-list-check mr-2 text-indigo-600"></i>내 이수증 목록</h3>
+        <div class="flex items-center gap-2">
+          <div class="relative">
+            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+            <input id="search-input" type="text" placeholder="연수명, 기간, 종류 검색…"
+                   class="pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg w-56 md:w-64 focus:ring-2 focus:ring-blue-100 focus:border-blue-500" />
+          </div>
+          <button id="refresh-btn" class="text-sm px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition" title="새로고침">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+          <button id="open-sheet-btn" class="text-sm px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white font-medium transition">
+            <i class="fa-solid fa-table mr-1"></i>구글 시트 열기
+          </button>
+        </div>
+      </div>
+
+      <div id="list-wrap" class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              <th class="text-left px-4 py-3 font-semibold">#</th>
+              <th class="text-left px-4 py-3 font-semibold">연수명</th>
+              <th class="text-left px-4 py-3 font-semibold">기간</th>
+              <th class="text-left px-4 py-3 font-semibold">이수시간</th>
+              <th class="text-left px-4 py-3 font-semibold">연수종류</th>
+              <th class="text-left px-4 py-3 font-semibold">파일</th>
+              <th class="text-right px-4 py-3 font-semibold">관리</th>
+            </tr>
+          </thead>
+          <tbody id="records-tbody">
+            <tr><td colspan="7" class="text-center py-12 text-slate-400">데이터를 불러오는 중…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============== 관리자 화면 ============== -->
+  <section id="admin-screen" class="max-w-6xl mx-auto px-4 py-6 hidden">
+    <div class="flex items-center justify-between flex-wrap gap-3 mb-6">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 bg-gradient-to-br from-rose-500 to-pink-600 rounded-full flex items-center justify-center text-white shadow">
+          <i class="fa-solid fa-user-shield"></i>
+        </div>
+        <div>
+          <p class="text-xs text-slate-500">관리자 모드</p>
+          <p class="text-base font-bold text-slate-800">전체 이수증 현황</p>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button id="admin-refresh-btn" class="text-sm px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">
+          <i class="fa-solid fa-rotate mr-1"></i>새로고침
+        </button>
+        <button id="admin-open-sheet" class="text-sm px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white font-medium">
+          <i class="fa-solid fa-table mr-1"></i>통합 구글 시트 열기
+        </button>
+        <button id="admin-exit-btn" class="text-sm px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white">
+          <i class="fa-solid fa-xmark mr-1"></i>닫기
+        </button>
+      </div>
+    </div>
+
+    <!-- 요약 -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+      <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm">
+        <p class="text-xs text-slate-500">총 이수증</p>
+        <p class="text-2xl font-bold mt-1"><span id="a-total">0</span><span class="text-sm text-slate-400 ml-1">건</span></p>
+      </div>
+      <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm">
+        <p class="text-xs text-slate-500">사용자 수</p>
+        <p class="text-2xl font-bold mt-1"><span id="a-users">0</span><span class="text-sm text-slate-400 ml-1">명</span></p>
+      </div>
+      <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm">
+        <p class="text-xs text-slate-500">총 이수시간</p>
+        <p class="text-2xl font-bold mt-1"><span id="a-hours">0</span><span class="text-sm text-slate-400 ml-1">시간</span></p>
+      </div>
+      <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm">
+        <p class="text-xs text-slate-500">연수종류 수</p>
+        <p class="text-2xl font-bold mt-1"><span id="a-types">0</span><span class="text-sm text-slate-400 ml-1">종</span></p>
+      </div>
+    </div>
+
+    <!-- 사용자 요약 테이블 -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mb-6">
+      <div class="px-5 py-4 border-b border-slate-100 flex justify-between items-center">
+        <h3 class="font-bold text-slate-800"><i class="fa-solid fa-users mr-2 text-indigo-600"></i>사용자별 요약</h3>
+        <input id="admin-user-search" type="text" placeholder="이름 검색…"
+               class="text-sm px-3 py-1.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-100" />
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              <th class="text-left px-4 py-3">이름</th>
+              <th class="text-left px-4 py-3">이수증 수</th>
+              <th class="text-left px-4 py-3">총 이수시간</th>
+              <th class="text-right px-4 py-3">상세</th>
+            </tr>
+          </thead>
+          <tbody id="admin-users-tbody">
+            <tr><td colspan="4" class="text-center py-12 text-slate-400">불러오는 중…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 전체 이수증 테이블 -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex justify-between items-center flex-wrap gap-2">
+        <h3 class="font-bold text-slate-800"><i class="fa-solid fa-rectangle-list mr-2 text-emerald-600"></i>전체 이수증</h3>
+        <div class="flex items-center gap-2">
+          <input id="admin-record-search" type="text" placeholder="이름/연수명/기간 검색…"
+                 class="text-sm px-3 py-1.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-100" />
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              <th class="text-left px-4 py-3">이름</th>
+              <th class="text-left px-4 py-3">연수명</th>
+              <th class="text-left px-4 py-3">기간</th>
+              <th class="text-left px-4 py-3">시간</th>
+              <th class="text-left px-4 py-3">종류</th>
+              <th class="text-left px-4 py-3">파일</th>
+              <th class="text-right px-4 py-3">관리</th>
+            </tr>
+          </thead>
+          <tbody id="admin-records-tbody">
+            <tr><td colspan="7" class="text-center py-12 text-slate-400">불러오는 중…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============== 검토 모달 ============== -->
+  <div id="review-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+        <div>
+          <h3 class="font-bold text-slate-800">추출 결과 확인</h3>
+          <p class="text-xs text-slate-500 mt-0.5">저장 전에 내용을 확인하고 필요 시 수정해 주세요.</p>
+        </div>
+        <button id="review-close" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+
+      <div class="px-6 py-5 overflow-y-auto flex-1 space-y-4">
+        <div id="review-file-info" class="flex items-center gap-3 bg-slate-50 rounded-lg p-3">
+          <i class="fa-solid fa-file-pdf text-red-500 text-xl"></i>
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-semibold truncate" id="review-filename">file.pdf</p>
+            <p class="text-xs text-slate-500" id="review-filesize">-</p>
+          </div>
+          <span id="review-ocr-tag" class="hidden text-[10px] bg-amber-100 text-amber-800 px-2 py-1 rounded">OCR 처리됨</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label class="block">
+            <span class="text-xs font-semibold text-slate-600">연수명 (연수과정명)</span>
+            <input id="rv-courseName" type="text" class="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500" />
+          </label>
+          <label class="block">
+            <span class="text-xs font-semibold text-slate-600">기간 (수강기간)</span>
+            <input id="rv-period" type="text" class="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500" />
+          </label>
+          <label class="block">
+            <span class="text-xs font-semibold text-slate-600">이수시간</span>
+            <input id="rv-hours" type="text" class="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500" />
+          </label>
+          <label class="block">
+            <span class="text-xs font-semibold text-slate-600">연수종류</span>
+            <input id="rv-courseType" type="text" class="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-500" />
+          </label>
+        </div>
+
+        <details class="text-xs">
+          <summary class="cursor-pointer text-slate-500 hover:text-slate-700">원문 텍스트 보기</summary>
+          <pre id="rv-raw" class="mt-2 bg-slate-50 p-3 rounded max-h-40 overflow-auto whitespace-pre-wrap text-[11px] text-slate-600"></pre>
+        </details>
+
+        <div id="rv-duplicate-warn" class="hidden bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3 text-xs">
+          <i class="fa-solid fa-triangle-exclamation mr-1"></i>
+          이미 동일한 파일이 업로드된 것 같습니다. 그래도 저장하시려면 <b>강제 저장</b>을 눌러 주세요.
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2 flex-wrap">
+        <button id="review-cancel" class="px-4 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-sm">취소</button>
+        <button id="review-save-force" class="hidden px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium">강제 저장</button>
+        <button id="review-save" class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">
+          <i class="fa-solid fa-cloud-arrow-up mr-1"></i>구글 드라이브/시트에 저장
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============== 관리자 비밀번호 모달 ============== -->
+  <div id="admin-login-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+        <h3 class="font-bold text-slate-800"><i class="fa-solid fa-lock mr-2 text-rose-500"></i>관리자 접속</h3>
+        <button id="admin-login-close" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+      <form id="admin-login-form" class="p-6 space-y-4">
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-600">관리자 비밀번호</span>
+          <input id="admin-password" type="password" required
+                 class="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-rose-100 focus:border-rose-500" />
+        </label>
+        <button type="submit" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-semibold py-2.5 rounded-lg">접속하기</button>
+        <p class="text-[11px] text-slate-400 text-center">비밀번호는 <code>js/config.js</code> 에서 변경할 수 있습니다.</p>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============== 토스트 ============== -->
+  <div id="toast-container" class="fixed top-20 right-4 z-[60] space-y-2"></div>
+
+  <!-- ============== 전역 로딩 오버레이 ============== -->
+  <div id="global-loader" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] hidden items-center justify-center">
+    <div class="bg-white rounded-2xl p-6 shadow-2xl flex items-center gap-4 min-w-[240px]">
+      <div class="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+      <div>
+        <p class="font-semibold text-slate-800" id="loader-title">처리 중…</p>
+        <p class="text-xs text-slate-500" id="loader-sub">잠시만 기다려주세요.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer class="text-center text-xs text-slate-400 py-6">
+    이수증 관리 시스템 v<span id="app-version">2.0.0</span> · Powered by Google Apps Script
+  </footer>
+
+  <!-- Scripts -->
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/pdf-extractor.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
